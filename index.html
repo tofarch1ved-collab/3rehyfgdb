@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>X video saver</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#f3f5f7">
+<style>
+  :root {
+    --bg: #f3f5f7; --card: #ffffff; --ink: #14181f; --muted: #5b6573;
+    --line: #d5dae1; --accent: #1456d9; --accent-ink: #ffffff; --err: #b3261e;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f1216; --card: #181c22; --ink: #eef1f5; --muted: #9aa4b2;
+      --line: #2b323c; --accent: #6c9bff; --accent-ink: #0b1020; --err: #ff8a80;
+      color-scheme: dark;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 17px/1.5 -apple-system, "SF Pro Text", system-ui, "Segoe UI", Roboto, sans-serif;
+    padding: env(safe-area-inset-top) 16px env(safe-area-inset-bottom);
+    display: flex; align-items: center; justify-content: center;
+  }
+  main { width: 100%; max-width: 440px; }
+  h1 { font-size: 1.6rem; line-height: 1.2; margin: 0 0 6px; letter-spacing: -0.02em; }
+  p.sub { margin: 0 0 22px; color: var(--muted); }
+  .panel { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
+  label { display: block; font-weight: 600; font-size: .95rem; margin-bottom: 8px; }
+  .row { display: flex; gap: 8px; }
+  input[type=url] {
+    flex: 1; min-width: 0; font: inherit; font-size: 16px; /* 16px stops iOS zoom */
+    padding: 12px 14px; border-radius: 10px; border: 1px solid var(--line);
+    background: var(--bg); color: var(--ink);
+  }
+  input[type=url]:focus-visible, button:focus-visible, a.btn:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  button, a.btn {
+    font: inherit; font-weight: 600; cursor: pointer; text-decoration: none; text-align: center;
+    padding: 12px 16px; border-radius: 10px; border: 0;
+    background: var(--accent); color: var(--accent-ink); display: inline-block;
+  }
+  button:disabled { opacity: .55; cursor: default; }
+  .ghost { background: transparent; color: var(--ink); border: 1px solid var(--line); }
+  #status { margin: 14px 0 0; min-height: 1.5em; color: var(--muted); font-size: .95rem; }
+  #status.err { color: var(--err); }
+  #result { display: none; margin-top: 16px; }
+  #result video { width: 100%; border-radius: 10px; background: #000; max-height: 320px; }
+  #result .actions { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+  .hint { color: var(--muted); font-size: .85rem; margin: 10px 0 0; }
+  @media (prefers-reduced-motion: no-preference) { button { transition: opacity .15s; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Save an X video</h1>
+  <p class="sub">Paste the link to a post that has a video.</p>
+
+  <div class="panel">
+    <label for="url">Post link</label>
+    <div class="row">
+      <input id="url" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://x.com/user/status/…">
+      <button id="go" type="button">Get video</button>
+    </div>
+    <p id="status" role="status" aria-live="polite"></p>
+
+    <div id="result">
+      <video id="preview" controls playsinline></video>
+      <div class="actions">
+        <button id="save" type="button">Save video</button>
+        <a id="dl" class="btn ghost" download="x-video.mp4">Download file</a>
+      </div>
+      <p class="hint">On iPhone, tap Save video, then choose Save Video to add it to Photos.</p>
+    </div>
+  </div>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const urlEl = $('url'), go = $('go'), statusEl = $('status');
+let file = null, objectUrl = null;
+
+function setStatus(msg, isErr) { statusEl.textContent = msg; statusEl.className = isErr ? 'err' : ''; }
+
+async function fetchVideo() {
+  const link = urlEl.value.trim();
+  if (!link) { setStatus('Paste a post link first.', true); return; }
+
+  $('result').style.display = 'none';
+  if (objectUrl) { URL.revokeObjectURL(objectUrl); objectUrl = null; }
+  go.disabled = true;
+  setStatus('Fetching video… this can take a few seconds.');
+
+  try {
+    const res = await fetch('/api/download?url=' + encodeURIComponent(link));
+    if (!res.ok) {
+      let msg = 'Something went wrong. Try again.';
+      try { msg = (await res.json()).error || msg; } catch (_) {}
+      throw new Error(msg);
+    }
+    const blob = await res.blob();
+    file = new File([blob], 'x-video.mp4', { type: 'video/mp4' });
+    objectUrl = URL.createObjectURL(blob);
+    $('preview').src = objectUrl;
+    $('dl').href = objectUrl;
+    $('result').style.display = 'block';
+    setStatus('Ready.');
+  } catch (e) {
+    setStatus(e.message, true);
+  } finally {
+    go.disabled = false;
+  }
+}
+
+$('save').addEventListener('click', async () => {
+  if (!file) return;
+  try {
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({ files: [file] });
+    } else {
+      $('dl').click();
+    }
+  } catch (e) {
+    if (e.name !== 'AbortError') $('dl').click();
+  }
+});
+
+go.addEventListener('click', fetchVideo);
+urlEl.addEventListener('keydown', e => { if (e.key === 'Enter') fetchVideo(); });
+</script>
+</body>
+</html>
