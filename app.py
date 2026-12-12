@@ -44,7 +44,8 @@ def valid_x_url(raw):
 
 @app.get("/")
 def index():
-    return send_from_directory("static", "index.html")
+    base = os.path.dirname(os.path.abspath(__file__))
+    return send_from_directory(base, "index.html")
 
 
 @app.get("/api/download")
